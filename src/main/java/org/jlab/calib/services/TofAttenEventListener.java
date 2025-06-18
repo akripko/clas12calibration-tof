@@ -252,16 +252,11 @@ public class TofAttenEventListener extends TOFCalibrationEngine {
 		attenFunc.setParameter(1, 2.0/expectedAttlen(sector,layer,paddle));
 		attenFunc.setParLimits(0, -5.0, 5.0);
 		attenFunc.setParLimits(1, 2.0/500.0, 2.0/10.0);
-		if (sector==1 && layer==1 &&paddle==8) {
-			DataFitter.fit(attenFunc, meanGraph, "RNQ");
-			this.isFitValid[sector-1][layer-1][paddle-1] = attenFunc.isFitValid();
-		}
-		else {
-			DataFitter.fit(attenFunc, meanGraph, "RNQ");
-			this.isFitValid[sector-1][layer-1][paddle-1] = attenFunc.isFitValid();
-		}
-		
-		// LC Mar 2020 Set function parameters to override value
+
+        DataFitter.fit(attenFunc, meanGraph, "RNQ");
+        this.isFitValid[sector-1][layer-1][paddle-1] = attenFunc.isFitValid();
+
+        // LC Mar 2020 Set function parameters to override value
 		Double[] consts = constants.getItem(sector, layer, paddle);
 		if (consts[ATTEN_OVERRIDE] != UNDEFINED_OVERRIDE) {
 			attenFunc.setParameter(1, 2.0/consts[ATTEN_OVERRIDE]);
