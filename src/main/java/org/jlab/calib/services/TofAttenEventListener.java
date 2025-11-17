@@ -50,7 +50,7 @@ import org.jlab.io.task.IDataEventListener;
 import org.jlab.utils.groups.IndexedList;
 
 
-public class TofAttenEventListener extends TOFCalibrationEngine { 
+public class TofAttenEventListener extends TOFCalibrationEngine {
 
 	// constants for indexing the constants array
 	public final int ATTEN_OVERRIDE = 0;
@@ -189,11 +189,27 @@ public class TofAttenEventListener extends TOFCalibrationEngine {
 		}
 		save();
 		calib.fireTableDataChanged();
-	}	
+	}
+
+	public double getRSquared(GraphErrors g, F1D func){
+		double residual = 0;
+		double residuals = 0;
+		double totals = 0;
+		for (int i=0; i<g.getDataSize(0);i++){
+			double x=g.getDataX(i);
+			double y=g.getDataY(i);
+			double expected=func.evaluate(x);
+			residual=Math.pow(y-expected,2);
+			residuals+=residual;
+			totals+=Math.pow(expected,2);
+		}
+		return 1-residuals/totals;
+	}
 
 	@Override
 	public void fit(int sector, int layer, int paddle, double minRange,
 			double maxRange) {
+		this.HAS_FITS=true;
 
 		H2F attenHist = dataGroups.getItem(sector,layer,paddle).getH2F("atten");
 
@@ -254,7 +270,18 @@ public class TofAttenEventListener extends TOFCalibrationEngine {
 		attenFunc.setParLimits(1, 2.0/500.0, 2.0/10.0);
 
         DataFitter.fit(attenFunc, meanGraph, "RNQ");
-        this.isFitValid[sector-1][layer-1][paddle-1] = attenFunc.isFitValid();
+		double r_sq = this.getRSquared(meanGraph,attenFunc);
+		this.rSqValues[sector-1][layer-1][paddle-1] = r_sq;
+		this.isFitValid[sector-1][layer-1][paddle-1] = r_sq>R_SQ_THRESHOLD;
+
+		System.out.printf("Fit '%s' of (%d,%d,%02d) %s with %s R^2=%.3f%n",
+				calib.getName(),
+				sector,
+				layer,
+				paddle,
+				(attenFunc.isFitValid() ? ANSIColors.GREEN+"converged"+ANSIColors.RESET : ANSIColors.RED+"did`t converge"+ANSIColors.RESET),
+				(r_sq>R_SQ_THRESHOLD ? ANSIColors.GREEN+"valid"+ANSIColors.RESET : ANSIColors.RED+"invalid"+ANSIColors.RESET),
+				r_sq);
 
         // LC Mar 2020 Set function parameters to override value
 		Double[] consts = constants.getItem(sector, layer, paddle);
