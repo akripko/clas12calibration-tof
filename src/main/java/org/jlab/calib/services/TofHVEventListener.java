@@ -1,13 +1,7 @@
 package org.jlab.calib.services;
 
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileReader;
-import java.io.FileWriter;
-import java.io.IOException;
+import java.io.*;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
@@ -36,6 +30,7 @@ import org.jlab.groot.ui.TCanvas;
 import org.jlab.io.base.DataEvent;
 import org.jlab.io.base.DataEventType;
 import org.jlab.utils.groups.IndexedList;
+import org.jlab.calib.services.ANSIColors;
 
 public class TofHVEventListener extends TOFCalibrationEngine {
 
@@ -62,7 +57,7 @@ public class TofHVEventListener extends TOFCalibrationEngine {
 
 	public int[]		EXPECTED_MIP_CHANNEL = {650, 700, 650};
 	public int[]		NEWHV_MIP_CHANNEL = {650, 700, 650};
-	public final int		ALLOWED_MIP_DIFF = 50;
+	public final int		ALLOWED_MIP_DIFF = 200;
 	public final double[]	ALPHA = {13.4, 4.7, 8.6};
 	public final double[]	MAX_VOLTAGE = {2500.0, 2000.0, 2500.0};
 	public double		MAX_DELTA_V = 250.0;
@@ -75,7 +70,6 @@ public class TofHVEventListener extends TOFCalibrationEngine {
 	
 	private String statusFileName = "";
 
-	private boolean[][][] isFitValid = new boolean[6][3][62];
 
 	public TofHVEventListener() {
 
@@ -270,7 +264,7 @@ public class TofHVEventListener extends TOFCalibrationEngine {
 
 			//System.out.println("HV paddle "+sector+layer+component+" geoMean "+paddle.geometricMean());
 
-			if (paddle.isValidGeoMean() && paddle.geometricMean() > EXPECTED_MIP_CHANNEL[layer-1] * 0.25) {
+			if (paddle.isValidGeoMean() && (paddle.geometricMean() > EXPECTED_MIP_CHANNEL[layer-1] * 0.25)) {
 
 				if (TOFCalibration.pathNorm == TOFCalibration.PATH_NORM_NO) {
 					dataGroups.getItem(sector,layer,component).getH1F("geomean").fill(paddle.geometricMean());
@@ -300,11 +294,27 @@ public class TofHVEventListener extends TOFCalibrationEngine {
         saveCounterStatus(statusFileName);
         super.analyze();
     
-    }	
-	
+    }
+
+	public double getRSquared(TOFH1F h, F1D func){
+		double residual = 0;
+		double residuals = 0;
+		double totals = 0;
+		for (int i=0; i<h.getDataSize(0);i++){
+			double x=h.getXaxis().getBinCenter(i);
+			double y=h.getBinContent(i);
+			double expected=func.evaluate(x);
+			residual=Math.pow(y-expected,2);
+			residuals+=residual;
+			totals+=Math.pow(expected,2);
+		}
+		return 1-residuals/totals;
+	}
+
 	@Override
 	public void fit(int sector, int layer, int paddle,
 			double minRange, double maxRange){
+		this.HAS_FITS=true;
 		fitGeoMean(sector, layer, paddle, minRange, maxRange);
 		fitLogRatio(sector, layer, paddle, minRange, maxRange);
 	}
@@ -386,21 +396,42 @@ public class TofHVEventListener extends TOFCalibrationEngine {
 				}
 			}
 		}
+		double maximumX = h.getXaxis().getBinCenter(h.getMaximumBin());
+		double maximumY = h.getMax();
 
 		F1D gmFunc = dataGroups.getItem(sector,layer,paddle).getF1D("gmFunc");
 		gmFunc.setRange(startChannelForFit, endChannelForFit);
 
 		gmFunc.setParameter(0, maxCounts*0.8);
 		gmFunc.setParLimits(0, maxCounts*0.5, maxCounts*1.2);
+		// [mean]
 		gmFunc.setParameter(1, maxPos);
-		gmFunc.setParameter(2, 200.0);
-		gmFunc.setParLimits(2, 0.0,400.0);
-		gmFunc.setParameter(3, maxCounts*0.5);
+		gmFunc.setParLimits(1, startChannelForFit, endChannelForFit);
+		// [sigma]
+		gmFunc.setParameter(2, h.getRMS());
+		gmFunc.setParLimits(2, 0, GM_HIST_MAX[layer_index]);
+		// [exp_amp]
+		gmFunc.setParameter(3, maxCounts*0.2);
+		gmFunc.setParLimits(3, 0, maxCounts*0.5);
+		// [p]
 		gmFunc.setParameter(4, -0.001);
+		gmFunc.setParLimits(4, -10, 0); // Background exponential is expected to be negative
 
-		try {	
+		try {
 			DataFitter.fit(gmFunc, h, "RQ");
-			this.isFitValid[sector-1][layer-1][paddle-1] = gmFunc.isFitValid();
+			double chi_sq = gmFunc.getChiSquare();
+			double r_sq = this.getRSquared(h,gmFunc);
+			this.rSqValues[sector-1][layer-1][paddle-1] = r_sq;
+			this.isFitValid[sector-1][layer-1][paddle-1] = r_sq>R_SQ_THRESHOLD;
+
+			System.out.printf("Fit '%s' of (%d,%d,%02d) %s with %s R^2=%.3f%n",
+					calib.getName(),
+					sector,
+					layer,
+					paddle,
+					(gmFunc.isFitValid() ? ANSIColors.GREEN+"converged"+ANSIColors.RESET : ANSIColors.RED+"did`t converge"+ANSIColors.RESET),
+					(r_sq>R_SQ_THRESHOLD ? ANSIColors.GREEN+"valid"+ANSIColors.RESET : ANSIColors.RED+"invalid"+ANSIColors.RESET),
+					r_sq);
 
 		} catch (Exception e) {
 			System.out.println("Fit error with sector "+sector+" layer "+layer+" paddle "+paddle);
@@ -857,11 +888,19 @@ public class TofHVEventListener extends TOFCalibrationEngine {
 	@Override
 	public boolean isGoodPaddle(int sector, int layer, int paddle) {
 
-		return (this.isFitValid[sector-1][layer-1][paddle-1]
-				&&
-				getMipChannel(sector,layer,paddle) >= EXPECTED_MIP_CHANNEL[layer-1]-ALLOWED_MIP_DIFF
-				&&
-				getMipChannel(sector,layer,paddle) <= EXPECTED_MIP_CHANNEL[layer-1]+ALLOWED_MIP_DIFF);
+		return (
+
+				this.isFitValid[sector-1][layer-1][paddle-1]
+				// because these checks below, use different EXPECTED_MIP_CHANNEL values than the calib.addConstraints
+				// one is default initialized, and the other is always overridden by contents from TofPrevConfigPanel
+				// thus they differ!
+
+				// So maybe just ask `CalibrationConstants calib` if par is inside constraints, if possible
+//				&&
+//				getMipChannel(sector,layer,paddle) >= EXPECTED_MIP_CHANNEL[layer-1]-ALLOWED_MIP_DIFF
+//				&&
+//				getMipChannel(sector,layer,paddle) <= EXPECTED_MIP_CHANNEL[layer-1]+ALLOWED_MIP_DIFF
+				);
 
 	}
 

@@ -582,6 +582,12 @@ public class TOFCalibration
 				}
 			}
 		}
+		// then print summaries
+		for (int i = 0; i < engines.length; i++) { // switch eng.length to e.g 3 for debugging
+			if (engines[i].engineOn)
+				if (event.getType() == DataEventType.EVENT_STOP)
+					engines[i].printFitSummary();
+		}
 		if (event.getType() == DataEventType.EVENT_STOP) {
 			writeFiles();
 		}
@@ -787,7 +793,7 @@ public class TOFCalibration
 		// show summary
 		selectedSector = shape.getDescriptor().getSector();
 		selectedLayer = shape.getDescriptor().getLayer();
-		selectedPaddle = 1;
+		selectedPaddle = shape.getDescriptor().getComponent(); // unused
 
 		this.canvas.clear();
 		this.canvas.draw(getSelectedEngine().getSummary(selectedSector, selectedLayer));

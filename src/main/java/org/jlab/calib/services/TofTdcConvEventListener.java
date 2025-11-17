@@ -66,7 +66,7 @@ public class TofTdcConvEventListener extends TOFCalibrationEngine {
 	double        FIT_MIN = 0.0;
 	double        FIT_MAX = 0.0;
 
-	private boolean[][][][] isFitValid = new boolean[2][6][3][62];
+//	private boolean[][][][] isFitValid = new boolean[2][6][3][62];
 
     public TofTdcConvEventListener() {
 
@@ -87,6 +87,7 @@ public class TofTdcConvEventListener extends TOFCalibrationEngine {
         calib.addConstraint(4, EXPECTED_CONV*(1-ALLOWED_DIFF),
                 EXPECTED_CONV*(1+ALLOWED_DIFF));
 
+        this.HAS_FITS = true;
     }
     
 	
@@ -288,6 +289,20 @@ public class TofTdcConvEventListener extends TOFCalibrationEngine {
 		save();
 		calib.fireTableDataChanged();
 	}
+    public double getRSquared(GraphErrors g, F1D func){
+        double residual = 0;
+        double residuals = 0;
+        double totals = 0;
+        for (int i=0; i<g.getDataSize(0);i++){
+            double x=g.getDataX(i);
+            double y=g.getDataY(i);
+            double expected=func.evaluate(x);
+            residual=Math.pow(y-expected,2);
+            residuals+=residual;
+            totals+=Math.pow(expected,2);
+        }
+        return 1-residuals/totals;
+    }
 
     @Override
     public void fit(int sector, int layer, int paddle,
@@ -365,7 +380,7 @@ public class TofTdcConvEventListener extends TOFCalibrationEngine {
         convFuncLeft.setParameter(1, 0.0);
         try {
             DataFitter.fit(convFuncLeft, convGraphLeft, fitOption);
-			this.isFitValid[0][sector-1][layer-1][paddle-1] = convFuncLeft.isFitValid();
+			this.isFitValid[sector-1][layer-1][paddle-1] &= convFuncLeft.isFitValid();
         } catch (Exception e) {
             System.out.println("Fit error with sector "+sector+" layer "+layer+" paddle "+paddle);
             e.printStackTrace();
@@ -378,7 +393,18 @@ public class TofTdcConvEventListener extends TOFCalibrationEngine {
         convFuncRight.setParameter(1, 0.0);
         try {
             DataFitter.fit(convFuncRight, convGraphRight, fitOption);
-			this.isFitValid[1][sector-1][layer-1][paddle-1] = convFuncRight.isFitValid();
+            double r_sq = this.getRSquared(convGraphRight,convFuncRight);
+		    this.rSqValues[sector-1][layer-1][paddle-1] = r_sq;
+		    this.isFitValid[sector-1][layer-1][paddle-1] &= r_sq>R_SQ_THRESHOLD;
+
+		    System.out.printf("Fit '%s' of (%d,%d,%02d) %s with %s R^2=%.3f%n",
+				calib.getName(),
+				sector,
+				layer,
+				paddle,
+				(convFuncRight.isFitValid() ? ANSIColors.GREEN+"converged"+ANSIColors.RESET : ANSIColors.RED+"did`t converge"+ANSIColors.RESET),
+				(r_sq>R_SQ_THRESHOLD ? ANSIColors.GREEN+"valid"+ANSIColors.RESET : ANSIColors.RED+"invalid"+ANSIColors.RESET),
+				r_sq);
         } catch (Exception e) {
             System.out.println("Fit error with sector "+sector+" layer "+layer+" paddle "+paddle);
             e.printStackTrace();
@@ -497,17 +523,15 @@ public class TofTdcConvEventListener extends TOFCalibrationEngine {
     @Override
     public boolean isGoodPaddle(int sector, int layer, int paddle) {
 
-        return (this.isFitValid[0][sector-1][layer-1][paddle-1]
-                &&
-                this.isFitValid[1][sector-1][layer-1][paddle-1]
-                &&
-                getConvLeft(sector,layer,paddle) >= EXPECTED_CONV*(1-ALLOWED_DIFF)
-                &&
-                getConvLeft(sector,layer,paddle) <= EXPECTED_CONV*(1+ALLOWED_DIFF)
-                &&
-                getConvRight(sector,layer,paddle) >= EXPECTED_CONV*(1-ALLOWED_DIFF)
-                &&
-                getConvRight(sector,layer,paddle) <= EXPECTED_CONV*(1+ALLOWED_DIFF)
+        return (this.isFitValid[sector-1][layer-1][paddle-1]
+//                &&
+//                getConvLeft(sector,layer,paddle) >= EXPECTED_CONV*(1-ALLOWED_DIFF)
+//                &&
+//                getConvLeft(sector,layer,paddle) <= EXPECTED_CONV*(1+ALLOWED_DIFF)
+//                &&
+//                getConvRight(sector,layer,paddle) >= EXPECTED_CONV*(1-ALLOWED_DIFF)
+//                &&
+//                getConvRight(sector,layer,paddle) <= EXPECTED_CONV*(1+ALLOWED_DIFF)
                 );
 
     }

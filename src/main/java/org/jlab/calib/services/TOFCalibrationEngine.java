@@ -61,6 +61,7 @@ public class TOFCalibrationEngine extends CalibrationEngine implements ActionLis
 	public final static int		MARKER_SIZE = 3;
 	public final static int		FUNC_LINE_WIDTH = 2;
 	public final static int		MARKER_LINE_WIDTH = 1;
+	public final static double 	R_SQ_THRESHOLD = 0.75;
 
 	// Run constants
 	public static double BEAM_BUCKET = 2.004; // 2.0 for simulations, 2.004 for real data
@@ -85,7 +86,10 @@ public class TOFCalibrationEngine extends CalibrationEngine implements ActionLis
 	public boolean prevCalRead = false;
 	public boolean engineOn = true;
 
-	public int fitMethod = 0; //  0=MAX 1=SLICES	
+	public boolean HAS_FITS=false;
+	public boolean[][][] isFitValid = new boolean[6][3][62];
+	public double[][][] rSqValues = new double[6][3][62];
+	public int fitMethod = 0; //  0=MAX 1=SLICES
 	public int FIT_METHOD_MAX = 0;
 	public int FIT_METHOD_SF = 1;
 
@@ -180,6 +184,29 @@ public class TOFCalibrationEngine extends CalibrationEngine implements ActionLis
 		save();
 		//saveCounterStatus();
 		calib.fireTableDataChanged();
+	}
+
+	public void printFitSummary(){
+		System.out.printf("Fit summary for: `%s`%n",calib.getName());
+		if (!this.HAS_FITS) {
+			System.out.printf("No fits for this calib%n");
+			return;
+		}
+
+		for (int layer = 1; layer <= 3; layer++) {
+			System.out.printf("Layer #%d%n",layer);
+			for (int sector = 1; sector <= 6; sector++) {
+				System.out.printf("S% 2d: ",sector);
+				int layer_index = layer - 1;
+				for (int paddle = 1; paddle <= NUM_PADDLES[layer_index]; paddle++) {
+					String color = this.rSqValues[sector-1][layer-1][paddle-1]>R_SQ_THRESHOLD?ANSIColors.BG.GREEN:ANSIColors.BG.RED;
+					System.out.printf(ANSIColors.INVISIBLE+color+"X"+ANSIColors.RESET);
+				}
+				System.out.printf("%n");
+			}
+			System.out.printf("%n");
+		}
+
 	}
 
 	public void fit(int sector, int layer, int paddle) {
